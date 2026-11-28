@@ -162,16 +162,12 @@ export default function AvailableCampaignsPage() {
           } as Campaign;
         });
 
+        // Keep the feed chronological. Priority and payout should not change
+        // the order in which earners discover newly created tasks.
         mapped.sort((a, b) => {
-          const aPriority = Number(a.priorityMultiplier || 1) > 1 ? 1 : 0;
-          const bPriority = Number(b.priorityMultiplier || 1) > 1 ? 1 : 0;
-          if (bPriority !== aPriority) return bPriority - aPriority;
-          const aPay = Number(a.costPerLead || 0);
-          const bPay = Number(b.costPerLead || 0);
-          if (bPay !== aPay) return bPay - aPay;
           const aTime = getCampaignDate(a.createdAt)?.getTime() || 0;
           const bTime = getCampaignDate(b.createdAt)?.getTime() || 0;
-          return bTime - aTime;
+          return bTime - aTime || b.id.localeCompare(a.id);
         });
 
         setCampaigns(mapped);
@@ -211,15 +207,9 @@ export default function AvailableCampaignsPage() {
     .filter((campaign) => filterType === "All" || campaign.category === filterType)
     .filter((campaign) => !participatedIds.includes(campaign.id));
   const sortedCampaigns = [...filteredCampaigns].sort((a, b) => {
-    const aPriority = Number(a.priorityMultiplier || 1) > 1 ? 1 : 0;
-    const bPriority = Number(b.priorityMultiplier || 1) > 1 ? 1 : 0;
-    if (bPriority !== aPriority) return bPriority - aPriority;
-    const aPay = Number(a.costPerLead || 0);
-    const bPay = Number(b.costPerLead || 0);
-    if (bPay !== aPay) return bPay - aPay;
     const aTime = getCampaignDate(a.createdAt)?.getTime() || 0;
     const bTime = getCampaignDate(b.createdAt)?.getTime() || 0;
-    return bTime - aTime;
+    return bTime - aTime || b.id.localeCompare(a.id);
   });
 
   const totalPages = Math.max(1, Math.ceil(sortedCampaigns.length / campaignsPerPage));
