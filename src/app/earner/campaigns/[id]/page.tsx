@@ -48,6 +48,7 @@ type Campaign = {
   goal?: string;
   advertiserName?: string;
   ownerId?: string;
+  requiredProofCount?: number;
 };
 
 // Firestore document payload for campaigns (no id)
@@ -65,6 +66,7 @@ const MAX_TOTAL_PROOF_SIZE_BYTES = 40 * 1024 * 1024;
 const PROOF_UPLOAD_TIMEOUT_MS = 3 * 60 * 1000;
 const SUBMISSION_REQUEST_TIMEOUT_MS = 2 * 60 * 1000;
 const SLOW_NETWORK_WARNING_MS = 60 * 1000;
+const DAILY_EARNER_TASK_LIMIT = 5;
 
 const formatBytes = (bytes: number) => {
   if (bytes < 1024 * 1024) {
@@ -158,7 +160,7 @@ export default function CampaignDetailPage() {
       if (!isNaN(parsed)) return parsed >= todayTime
       return false
     }).length
-    if (submissionsToday >= (campaignData?.dailyLimit || Infinity)) {
+    if (submissionsToday >= DAILY_EARNER_TASK_LIMIT || submissionsToday >= (campaignData?.dailyLimit || Infinity)) {
       return false
     }
 
@@ -180,6 +182,7 @@ export default function CampaignDetailPage() {
         }
         const data = snap.data() as Campaign;
         setCampaign({ ...data, id: snap.id });
+        setProofSlots(Array.from({ length: Math.max(1, Number(data.requiredProofCount || 1)) }, () => null));
         if (user) {
           const earnerSnap = await getDoc(doc(db, "earners", user.uid));
           if (earnerSnap.exists()) {
@@ -345,8 +348,9 @@ export default function CampaignDetailPage() {
   // Always require a screenshot for proof
     const files = proofSlots.filter((file): file is File => Boolean(file));
 
-    if (files.length === 0) {
-      return toast.error("Please attach at least one screenshot as proof of completion");
+    const requiredProofCount = Math.max(1, Number(campaign.requiredProofCount || 1));
+    if (files.length < requiredProofCount) {
+      return toast.error(`Please attach all ${requiredProofCount} required proof files`);
     }
     if (files.length > 5) {
       return toast.error("You can upload up to 5 proof files only");
@@ -459,8 +463,8 @@ const todayCount = userSubsSnap.docs.filter((d) => {
   return false;
 }).length;
 
-if (todayCount >= (campaignData?.dailyLimit || Infinity)) {
-  toast.error("You've reached the daily submission limit");
+if (todayCount >= DAILY_EARNER_TASK_LIMIT || todayCount >= (campaignData?.dailyLimit || Infinity)) {
+  toast.error(`You've reached your daily limit of ${DAILY_EARNER_TASK_LIMIT} tasks`);
   return;
 }
 

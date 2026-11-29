@@ -3,6 +3,8 @@ import { initFirebaseAdmin } from '@/lib/firebaseAdmin'
 import { shouldAutoUnsuspendEarner } from '@/lib/earner-suspension'
 import { computeEarnerPayout } from '@/lib/task-pricing'
 
+const DAILY_EARNER_TASK_LIMIT = 5
+
 type CampaignDoc = {
   title?: string
   category?: string
@@ -147,8 +149,15 @@ export async function POST(req: Request) {
       return false
     }).length
 
-    if (todayCount >= Number(campaign.dailyLimit || Infinity)) {
-      return NextResponse.json({ success: false, message: "You've reached the daily submission limit" }, { status: 400 })
+    if (todayCount >= DAILY_EARNER_TASK_LIMIT) {
+      return NextResponse.json({
+        success: false,
+        message: `You've reached your daily limit of ${DAILY_EARNER_TASK_LIMIT} tasks. Come back tomorrow.`,
+      }, { status: 400 })
+    }
+
+    if (Number.isFinite(Number(campaign.dailyLimit)) && todayCount >= Number(campaign.dailyLimit)) {
+      return NextResponse.json({ success: false, message: "You've reached the daily limit for this task" }, { status: 400 })
     }
 
     let createdSubmissionId = ''
@@ -166,6 +175,14 @@ export async function POST(req: Request) {
       }
       if (available < fullAmount) {
         throw new Error('Insufficient campaign budget to reserve funds')
+      }
+
+      const dailySubmissionsQuery = db.collection('earnerSubmissions')
+        .where('userId', '==', userId)
+        .where('createdAt', '>=', admin.firestore.Timestamp.fromDate(today))
+      const dailySubmissionsInTransaction = await transaction.get(dailySubmissionsQuery)
+      if (dailySubmissionsInTransaction.size >= DAILY_EARNER_TASK_LIMIT) {
+        throw new Error(`You've reached your daily limit of ${DAILY_EARNER_TASK_LIMIT} tasks. Come back tomorrow.`)
       }
 
       if (normalizedProofHashes.length > 0) {
@@ -244,6 +261,7 @@ export async function POST(req: Request) {
       message === 'Task not found during reservation' ? 404 :
       message === 'This task is no longer active' ? 400 :
       message === 'Insufficient campaign budget to reserve funds' ? 400 :
+      message.startsWith("You've reached your daily limit") ? 400 :
       500
     return NextResponse.json({ success: false, message }, { status })
   }

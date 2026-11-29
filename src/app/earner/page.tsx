@@ -90,6 +90,7 @@ export default function EarnerDashboard() {
   });
   const [activated, setActivated] = useState<boolean>(false);
   const [accountStatus, setAccountStatus] = useState<string>("active");
+  const [availableTaskCount, setAvailableTaskCount] = useState(0);
 
   const [totalEarned, setTotalEarned] = useState(0);
   const [withdrawHistory, setWithdrawHistory] = useState<WithdrawRecord[]>([]);
@@ -133,6 +134,7 @@ export default function EarnerDashboard() {
     let unsubWithdrawals: (() => void) | null = null;
     let unsubSubmissions: (() => void) | null = null;
     let unsubTransactions: (() => void) | null = null;
+    let unsubAvailableCampaigns: (() => void) | null = null;
 
     const unsub = auth.onAuthStateChanged(async (u) => {
       setAuthReady(true);
@@ -161,6 +163,7 @@ export default function EarnerDashboard() {
       unsubWithdrawals?.();
       unsubSubmissions?.();
       unsubTransactions?.();
+      unsubAvailableCampaigns?.();
 
       // Profile and stats
       unsubProfile = onSnapshot(doc(db, "earners", u.uid), (snap) => {
@@ -267,6 +270,20 @@ export default function EarnerDashboard() {
         }));
       });
 
+      const availableCampaignsQuery = query(
+        collection(db, "campaigns"),
+        where("status", "==", "Active"),
+        limit(1000),
+      );
+      unsubAvailableCampaigns = onSnapshot(availableCampaignsQuery, (campaignsSnap) => {
+        const count = campaignsSnap.docs.filter((campaignDoc) => {
+          const data = campaignDoc.data();
+          const costPerLead = Number(data.costPerLead || 0);
+          return costPerLead > 0 && Number(data.budget || 0) >= costPerLead;
+        }).length;
+        setAvailableTaskCount(count);
+      });
+
       // Referrals
       void Promise.all([
         getCountFromServer(
@@ -340,6 +357,7 @@ export default function EarnerDashboard() {
       if (unsubWithdrawals) unsubWithdrawals();
       if (unsubSubmissions) unsubSubmissions();
       if (unsubTransactions) unsubTransactions();
+      if (unsubAvailableCampaigns) unsubAvailableCampaigns();
     };
   }, [router]);
 
@@ -547,14 +565,6 @@ export default function EarnerDashboard() {
                       Pay Membership Fee
                     </Button>
                   ) : null}
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="flex-none"
-                    onClick={handleGoToTasks}
-                  >
-                    Perform Tasks
-                  </Button>
                 </div>
                 {accountStatus === "suspended" ? (
                   <div className="mt-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
@@ -570,6 +580,27 @@ export default function EarnerDashboard() {
           <div>
             <BillsCard />
           </div>
+
+          {/* Available tasks */}
+          <Card className="bg-white/70 backdrop-blur border-none shadow-md hover:shadow-lg transition-all">
+            <CardContent className="p-6 flex items-center gap-5">
+              <div className="p-3 bg-blue-200 rounded-2xl">
+                <ListChecks size={28} className="text-blue-800" />
+              </div>
+              <div className="flex-1">
+                <h3 className="text-sm text-stone-600 font-medium">Available Tasks</h3>
+                <p className="text-2xl font-bold text-stone-900">{availableTaskCount}</p>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="mt-3"
+                  onClick={handleGoToTasks}
+                >
+                  Perform Tasks
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
 
           {/* Rotating middle card with Framer Motion */}
           <Card className="bg-white/70 backdrop-blur border-none shadow-md hover:shadow-lg transition-all relative overflow-hidden">

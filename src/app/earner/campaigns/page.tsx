@@ -30,6 +30,10 @@ type Campaign = {
 };
 
 const TASK_TYPES = [
+  "Instagram video: like, comment and share",
+  "YouTube video: like, comment and share",
+  "Facebook video: like, comment and share",
+  "TikTok video: like, comment and share",
   "Video",
   "Social media live task",
   "Share my Product",
@@ -64,6 +68,7 @@ export default function AvailableCampaignsPage() {
   const [accountStatus, setAccountStatus] = useState<string>("active");
   const [activatingLoading, setActivatingLoading] = useState(true);
   const [participatedIds, setParticipatedIds] = useState<string[]>([]);
+  const [todayTaskCount, setTodayTaskCount] = useState(0);
   const [filterType, setFilterType] = useState<string>("All");
   const [currentPage, setCurrentPage] = useState(1);
   const [authReady, setAuthReady] = useState(false);
@@ -176,13 +181,22 @@ export default function AvailableCampaignsPage() {
       });
 
       const participationsQuery = query(collection(db, "earnerSubmissions"), where("userId", "==", u.uid), limit(1000));
-      type SubmissionStub = { campaignId?: string; status?: string };
+      type SubmissionStub = { campaignId?: string; status?: string; createdAt?: { toDate?: () => Date; seconds?: number } | null };
       unsubParticipations = onSnapshot(participationsQuery, (snapshot) => {
+        const startOfToday = new Date();
+        startOfToday.setHours(0, 0, 0, 0);
         setParticipatedIds(
           snapshot.docs
             .map((submissionDoc) => (submissionDoc.data() as SubmissionStub).campaignId)
             .filter(Boolean) as string[]
         );
+        setTodayTaskCount(snapshot.docs.reduce((count, submissionDoc) => {
+          const createdAt = (submissionDoc.data() as SubmissionStub).createdAt;
+          const createdTime = createdAt?.toDate && typeof createdAt.toDate === "function"
+            ? createdAt.toDate().getTime()
+            : typeof createdAt?.seconds === "number" ? createdAt.seconds * 1000 : 0;
+          return count + (createdTime >= startOfToday.getTime() ? 1 : 0);
+        }, 0));
       });
 
     });
@@ -213,6 +227,9 @@ export default function AvailableCampaignsPage() {
   });
 
   const totalPages = Math.max(1, Math.ceil(sortedCampaigns.length / campaignsPerPage));
+  const visiblePages = Array.from(
+    new Set([1, totalPages, currentPage - 1, currentPage, currentPage + 1].filter((page) => page >= 1 && page <= totalPages))
+  ).sort((a, b) => a - b);
   const paginatedCampaigns = sortedCampaigns.slice(
     (currentPage - 1) * campaignsPerPage,
     currentPage * campaignsPerPage
@@ -260,7 +277,7 @@ export default function AvailableCampaignsPage() {
                 Browse active tasks, filter by category, and jump into any task you have not submitted yet. The newest tasks show first where timestamps are available.
               </p>
               <p className="mt-3 text-sm font-medium text-emerald-700">
-                Priority tasks appear first, and higher-paying tasks are sorted above lower-paying ones.
+                Newest tasks appear first. You can complete up to 5 tasks each day.
               </p>
             </div>
             <div className="grid grid-cols-2 gap-3 md:min-w-[240px]">
@@ -271,6 +288,11 @@ export default function AvailableCampaignsPage() {
               <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3">
                 <div className="text-xs uppercase tracking-wide text-amber-700">This page</div>
                 <div className="mt-1 text-2xl font-semibold text-stone-900">{paginatedCampaigns.length}</div>
+              </div>
+              <div className="col-span-2 rounded-2xl border border-blue-200 bg-blue-50 px-4 py-3">
+                <div className="text-xs uppercase tracking-wide text-blue-700">Daily task limit</div>
+                <div className="mt-1 text-2xl font-semibold text-stone-900">{Math.max(0, 5 - todayTaskCount)} left</div>
+                <div className="text-xs text-stone-600">{todayTaskCount} of 5 submitted today</div>
               </div>
             </div>
           </div>
@@ -303,7 +325,7 @@ export default function AvailableCampaignsPage() {
                   </select>
                 </div>
                 <p className="text-sm text-stone-600">
-                  Only tasks you have not participated in are shown here.
+                  Only tasks you have not participated in are shown here. {Math.max(0, 5 - todayTaskCount)} daily submissions remain.
                 </p>
               </div>
             </Card>
@@ -415,29 +437,38 @@ export default function AvailableCampaignsPage() {
                 {totalPages > 1 ? (
                   <Card className="border-none bg-white/75 p-4 shadow backdrop-blur">
                     <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                      <p className="text-sm text-stone-600">
+                      <p className="shrink-0 text-sm text-stone-600">
                         Showing {(currentPage - 1) * campaignsPerPage + 1} to {Math.min(currentPage * campaignsPerPage, filteredCampaigns.length)} of {filteredCampaigns.length}
                       </p>
-                      <div className="flex items-center gap-2">
+                      <div className="flex min-w-0 max-w-full items-center gap-2 overflow-x-auto pb-1 sm:justify-end">
                         <Button
                           variant="outline"
+                          className="shrink-0"
                           disabled={currentPage === 1}
                           onClick={() => setCurrentPage((page) => Math.max(1, page - 1))}
                         >
                           Previous
                         </Button>
-                        {Array.from({ length: totalPages }, (_, index) => index + 1).map((page) => (
-                          <Button
-                            key={page}
-                            variant={page === currentPage ? "default" : "outline"}
-                            className={page === currentPage ? "bg-stone-900 text-white hover:bg-stone-800" : ""}
-                            onClick={() => setCurrentPage(page)}
-                          >
-                            {page}
-                          </Button>
-                        ))}
+                        {visiblePages.map((page, index) => {
+                          const previousPage = visiblePages[index - 1];
+                          return (
+                            <React.Fragment key={page}>
+                              {previousPage && page - previousPage > 1 ? (
+                                <span className="shrink-0 px-1 text-stone-500">...</span>
+                              ) : null}
+                              <Button
+                                variant={page === currentPage ? "default" : "outline"}
+                                className={`shrink-0 ${page === currentPage ? "bg-stone-900 text-white hover:bg-stone-800" : ""}`}
+                                onClick={() => setCurrentPage(page)}
+                              >
+                                {page}
+                              </Button>
+                            </React.Fragment>
+                          );
+                        })}
                         <Button
                           variant="outline"
+                          className="shrink-0"
                           disabled={currentPage === totalPages}
                           onClick={() => setCurrentPage((page) => Math.min(totalPages, page + 1))}
                         >
