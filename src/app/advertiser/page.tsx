@@ -52,7 +52,7 @@ import { getReferralPromoCopy } from "@/lib/referral-rewards";
 import PlatformUpdatesPrompt from "@/components/PlatformUpdatesPrompt";
 
 const ADVERTISER_WHATSAPP_GROUP_URL =
-  "https://chat.whatsapp.com/G16JM8Fa8k94BOWI5bbeRP";
+  "https://chat.whatsapp.com/I7rRC34dMr59zg82zG6FPf?s=cl&p=a&iam=2";
 const ADVERTISER_WHATSAPP_JOINED_KEY = "pamba-advertiser-whatsapp-joined";
 
 type Campaign = {

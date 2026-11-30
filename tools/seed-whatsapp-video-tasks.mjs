@@ -5,7 +5,8 @@ import admin from "firebase-admin";
 
 const OWNER_ID = "A6ZXANrkB1NEyWk7acRh5IkBMYi1";
 const DOCX_PATH = process.argv[2] || "C:\\Users\\ADMIN\\Downloads\\whatsapp_links_by_platform.docx";
-const COST_PER_LEAD = 100;
+const COST_PER_LEAD = 50;
+const TARGET_LEADS = 1000;
 
 function loadEnv() {
   const envPath = path.resolve(process.cwd(), ".env");
@@ -143,10 +144,10 @@ async function main() {
       baseCostPerLead: COST_PER_LEAD,
       costPerLead: COST_PER_LEAD,
       earnerPrice: Math.round(COST_PER_LEAD * 0.6),
-      budget: COST_PER_LEAD,
-      originalBudget: COST_PER_LEAD,
+      budget: TARGET_LEADS * COST_PER_LEAD,
+      originalBudget: TARGET_LEADS * COST_PER_LEAD,
       reservedBudget: 0,
-      estimatedLeads: 1,
+      estimatedLeads: TARGET_LEADS,
       status: "Active",
       priorityEnabled: false,
       priorityMultiplier: 1,

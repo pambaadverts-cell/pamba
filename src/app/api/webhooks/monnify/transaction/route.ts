@@ -5,6 +5,7 @@ import { ACTIVATION_FEE } from '@/lib/activation-fees'
 import { initFirebaseAdmin } from '@/lib/firebaseAdmin'
 import { extractMonnifyReferenceCandidates, processActivationWithRetry, processWalletFundingWithRetry } from '@/lib/paymentProcessing'
 import { logPaymentLifecycle } from '@/lib/payment-reconciliation'
+import { completeTaskLimitUpgrade } from '@/lib/task-limit-upgrades'
 
 /**
  * Monnify Transaction Webhook Handler
@@ -229,6 +230,36 @@ export async function POST(req: NextRequest) {
               finalStatus: 'monnify_confirmed',
             },
           })
+          let taskLimitUpgradeDoc: { id: string; data: () => Record<string, unknown> } | null = null
+          for (const candidateReference of referenceCandidates) {
+            const upgradeSnap = await dbAdmin.collection('taskLimitUpgradeAttempts')
+              .where('references', 'array-contains', candidateReference)
+              .limit(10)
+              .get()
+            const pendingUpgrade = upgradeSnap.docs.find((doc) => String(doc.data().status || '') === 'pending')
+            if (pendingUpgrade) {
+              taskLimitUpgradeDoc = pendingUpgrade
+              break
+            }
+          }
+          if (taskLimitUpgradeDoc) {
+            const upgradeData = taskLimitUpgradeDoc.data()
+            await completeTaskLimitUpgrade(dbAdmin as import('firebase-admin').firestore.Firestore, admin, taskLimitUpgradeDoc.id)
+            await logPaymentLifecycle({
+              scope: 'campaign_payment',
+              status: 'webhook_processed',
+              source: 'webhooks/monnify/transaction',
+              provider: 'monnify',
+              role: 'earner',
+              userId: String(upgradeData.userId || ''),
+              email: customerEmail,
+              reference: referenceCandidates[0] || effectiveReference,
+              references: referenceCandidates,
+              amount: Number(upgradeData.amount || safeAmount),
+              details: { paymentType: 'task_limit_upgrade', targetLimit: upgradeData.targetLimit || null },
+            })
+            console.log('[webhook][monnify][transaction] task limit upgrade processed successfully')
+          } else {
           // Check if this is a wallet funding transaction (advertiser first, then earner)
           const walletTxDoc = await findPendingWalletTransactionByReferences(
             dbAdmin,
@@ -415,6 +446,7 @@ export async function POST(req: NextRequest) {
                 }
               }
             }
+          }
           }
         } catch (processError) {
           console.error('[webhook][monnify][transaction] failed to process transaction:', processError)

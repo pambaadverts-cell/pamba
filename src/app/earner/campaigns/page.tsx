@@ -12,6 +12,8 @@ import { Button } from "@/components/ui/button";
 import { ArrowLeft, PackageSearch } from "lucide-react";
 import { PageLoader } from "@/components/ui/loader";
 import { computeEarnerPayout } from "@/lib/task-pricing";
+import { PaymentSelector } from "@/components/payment-selector";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 type Campaign = {
   id: string;
@@ -69,6 +71,9 @@ export default function AvailableCampaignsPage() {
   const [activatingLoading, setActivatingLoading] = useState(true);
   const [participatedIds, setParticipatedIds] = useState<string[]>([]);
   const [todayTaskCount, setTodayTaskCount] = useState(0);
+  const [dailyTaskLimit, setDailyTaskLimit] = useState(5);
+  const [upgradeOptionsOpen, setUpgradeOptionsOpen] = useState(false);
+  const [upgradeTarget, setUpgradeTarget] = useState<number | null>(null);
   const [filterType, setFilterType] = useState<string>("All");
   const [currentPage, setCurrentPage] = useState(1);
   const [authReady, setAuthReady] = useState(false);
@@ -129,6 +134,7 @@ export default function AvailableCampaignsPage() {
         }
 
         const nextActivated = Boolean(snapshot.data()?.activated);
+        setDailyTaskLimit(Math.min(20, Math.max(5, Number(snapshot.data()?.dailyTaskLimit || snapshot.data()?.taskLimit || 5))));
         setActivated(nextActivated);
         setAccountStatus(String(snapshot.data()?.status || "active"));
 
@@ -291,8 +297,13 @@ export default function AvailableCampaignsPage() {
               </div>
               <div className="col-span-2 rounded-2xl border border-blue-200 bg-blue-50 px-4 py-3">
                 <div className="text-xs uppercase tracking-wide text-blue-700">Daily task limit</div>
-                <div className="mt-1 text-2xl font-semibold text-stone-900">{Math.max(0, 5 - todayTaskCount)} left</div>
-                <div className="text-xs text-stone-600">{todayTaskCount} of 5 submitted today</div>
+                <div className="mt-1 text-2xl font-semibold text-stone-900">{Math.max(0, dailyTaskLimit - todayTaskCount)} left</div>
+                <div className="text-xs text-stone-600">{todayTaskCount} of {dailyTaskLimit} submitted today</div>
+                {dailyTaskLimit < 20 ? (
+                  <Button size="sm" variant="outline" className="mt-3 w-full" onClick={() => setUpgradeOptionsOpen(true)}>
+                    Upgrade account
+                  </Button>
+                ) : null}
               </div>
             </div>
           </div>
@@ -325,7 +336,7 @@ export default function AvailableCampaignsPage() {
                   </select>
                 </div>
                 <p className="text-sm text-stone-600">
-                  Only tasks you have not participated in are shown here. {Math.max(0, 5 - todayTaskCount)} daily submissions remain.
+                  Only tasks you have not participated in are shown here. {Math.max(0, dailyTaskLimit - todayTaskCount)} daily submissions remain.
                 </p>
               </div>
             </Card>
@@ -483,6 +494,53 @@ export default function AvailableCampaignsPage() {
           </div>
         )}
       </div>
+      <Dialog open={upgradeOptionsOpen} onOpenChange={setUpgradeOptionsOpen}>
+        <DialogContent className="max-w-md bg-white">
+          <DialogHeader><DialogTitle>Upgrade your daily task limit</DialogTitle></DialogHeader>
+          <p className="text-sm text-stone-600">You can complete more tasks each day. You only pay the difference from your current level.</p>
+          <div className="space-y-3">
+            {[10, 15, 20].filter((limit) => limit > dailyTaskLimit).map((limit) => {
+              const amount = ((limit - dailyTaskLimit) / 5) * 2000;
+              return (
+                <Button key={limit} variant="outline" className="h-auto w-full justify-between py-4" onClick={() => { setUpgradeTarget(limit); setUpgradeOptionsOpen(false); }}>
+                  <span>Up to {limit} tasks daily</span><strong>₦{amount.toLocaleString()}</strong>
+                </Button>
+              );
+            })}
+          </div>
+        </DialogContent>
+      </Dialog>
+      {upgradeTarget ? (
+        <PaymentSelector
+          open={Boolean(upgradeTarget)}
+          amount={((upgradeTarget - dailyTaskLimit) / 5) * 2000}
+          email={auth.currentUser?.email || undefined}
+          fullName={auth.currentUser?.displayName || "Earner"}
+          description={`Upgrade to ${upgradeTarget} tasks daily`}
+          onMonnifyReferenceCreated={async (reference) => {
+            const token = await auth.currentUser?.getIdToken();
+            const response = await fetch("/api/earner/task-limit-upgrade", {
+              method: "POST",
+              headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+              body: JSON.stringify({ action: "register", reference, targetLimit: upgradeTarget }),
+            });
+            if (!response.ok) throw new Error("Could not register upgrade payment");
+          }}
+          onClose={() => setUpgradeTarget(null)}
+          onPaymentSuccess={async (reference, provider, monnifyResponse) => {
+            const token = await auth.currentUser?.getIdToken();
+            const response = await fetch("/api/earner/task-limit-upgrade", {
+              method: "POST",
+              headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+              body: JSON.stringify({ reference, targetLimit: upgradeTarget, provider, monnifyResponse }),
+            });
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok || !data.success) throw new Error(data.message || "Upgrade payment failed");
+            setUpgradeTarget(null);
+            toast.success(data.pendingConfirmation ? "Payment received. Your upgrade is awaiting confirmation." : "Account upgraded successfully");
+          }}
+        />
+      ) : null}
     </div>
   );
 }

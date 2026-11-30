@@ -54,7 +54,7 @@ import { getReferralPromoCopy } from "@/lib/referral-rewards";
 import PlatformUpdatesPrompt from "@/components/PlatformUpdatesPrompt";
 
 const EARNER_WHATSAPP_GROUP_URL =
-  "https://chat.whatsapp.com/HdqG1rgIc2iJqUprEoyFTe?s=cl&p=a&mlu=4&ilr=4";
+  "https://chat.whatsapp.com/Lwt8OjA9QcLErC7aLFpRRl?s=cl&p=a&iam=2";
 const EARNER_WHATSAPP_JOINED_KEY = "pamba-earner-whatsapp-joined";
 
 type WithdrawRecord = {
@@ -87,6 +87,7 @@ export default function EarnerDashboard() {
     campaignPending: 0,
     campaignRejected: 0,
     campaignApproved: 0,
+    dailyTaskLimit: 5,
   });
   const [activated, setActivated] = useState<boolean>(false);
   const [accountStatus, setAccountStatus] = useState<string>("active");
@@ -178,6 +179,7 @@ export default function EarnerDashboard() {
             leadsGenerated: d.leadsGenerated || 0,
             leadsPaidFor: d.leadsPaidFor || 0,
             pointsBalance: d.pointsBalance || 0,
+            dailyTaskLimit: Math.min(20, Math.max(5, Number(d.dailyTaskLimit || d.taskLimit || 5))),
           }));
           const nextActivated = !!d.activated;
           setActivated(nextActivated);
@@ -590,6 +592,7 @@ export default function EarnerDashboard() {
               <div className="flex-1">
                 <h3 className="text-sm text-stone-600 font-medium">Available Tasks</h3>
                 <p className="text-2xl font-bold text-stone-900">{availableTaskCount}</p>
+                <p className="mt-1 text-xs font-semibold text-blue-700">Daily limit: {stats.dailyTaskLimit} tasks</p>
                 <Button
                   size="sm"
                   variant="outline"
