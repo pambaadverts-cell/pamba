@@ -99,6 +99,7 @@ export default function AvailableCampaignsPage() {
     let unsubProfile: (() => void) | null = null;
     let unsubCampaigns: (() => void) | null = null;
     let unsubParticipations: (() => void) | null = null;
+    let currentEarnerProfile: Record<string, unknown> = {};
     const unsub = onAuthStateChanged(auth, (u) => {
       setAuthReady(true)
       unsubProfile?.()
@@ -134,8 +135,9 @@ export default function AvailableCampaignsPage() {
           return;
         }
 
-        const nextActivated = Boolean(snapshot.data()?.activated);
-        setDailyTaskLimit(getEffectiveDailyTaskLimit(snapshot.data() as Record<string, unknown>));
+        currentEarnerProfile = snapshot.data() as Record<string, unknown>;
+        const nextActivated = Boolean(currentEarnerProfile.activated);
+        setDailyTaskLimit(getEffectiveDailyTaskLimit(currentEarnerProfile));
         setActivated(nextActivated);
         setAccountStatus(String(snapshot.data()?.status || "active"));
 
@@ -190,7 +192,7 @@ export default function AvailableCampaignsPage() {
       const participationsQuery = query(collection(db, "earnerSubmissions"), where("userId", "==", u.uid), limit(1000));
       type SubmissionStub = { campaignId?: string; status?: string; createdAt?: { toDate?: () => Date; seconds?: number } | null };
       unsubParticipations = onSnapshot(participationsQuery, (snapshot) => {
-        const startOfToday = getTaskWindowStart(snapshot.data() as Record<string, unknown>);
+        const startOfToday = getTaskWindowStart(currentEarnerProfile);
         setParticipatedIds(
           snapshot.docs
             .map((submissionDoc) => (submissionDoc.data() as SubmissionStub).campaignId)
