@@ -7,6 +7,41 @@ export const TASK_LIMIT_UPGRADE_OPTIONS = [
   { limit: 20, totalUpgradeAmount: 6000 },
 ] as const
 
+export const DEFAULT_DAILY_TASK_LIMIT = 5
+export const MAX_DAILY_TASK_LIMIT = 20
+
+export function getEffectiveDailyTaskLimit(user: Record<string, unknown> | null | undefined) {
+  const raw = Number(user?.dailyTaskLimit ?? user?.taskLimit ?? DEFAULT_DAILY_TASK_LIMIT)
+  return Math.min(MAX_DAILY_TASK_LIMIT, Math.max(DEFAULT_DAILY_TASK_LIMIT, Number.isFinite(raw) ? raw : DEFAULT_DAILY_TASK_LIMIT))
+}
+
+export function getAfricaLagosDayStart(date = new Date()) {
+  const parts = new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Lagos", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(date)
+  const values = Object.fromEntries(parts.map(({ type, value }) => [type, value]))
+  return new Date(`${values.year}-${values.month}-${values.day}T00:00:00+01:00`)
+}
+
+export function getTaskWindowStart(user: Record<string, unknown> | null | undefined, date = new Date()) {
+  const dayStart = getAfricaLagosDayStart(date).getTime()
+  const resetAt = getCreatedAtMs(user?.dailyTaskLimitResetAt)
+  return new Date(Math.max(dayStart, resetAt || 0))
+}
+
+export function getCreatedAtMs(value: unknown) {
+  if (!value) return 0
+  if (value instanceof Date) return value.getTime()
+  if (typeof value === "object" && value !== null) {
+    const candidate = value as { toDate?: () => Date; seconds?: number }
+    if (typeof candidate.toDate === "function") return candidate.toDate().getTime()
+    if (typeof candidate.seconds === "number") return candidate.seconds * 1000
+  }
+  if (typeof value === "string") {
+    const parsed = Date.parse(value)
+    return Number.isNaN(parsed) ? 0 : parsed
+  }
+  return 0
+}
+
 export function getTaskLimitUpgradeAmount(currentLimit: number, targetLimit: number, recordedAmount = 0) {
   const currentPaid = recordedAmount > 0 ? recordedAmount : Math.max(0, (currentLimit - 5) / 5) * 2000
   const targetPaid = Math.max(0, (targetLimit - 5) / 5) * 2000

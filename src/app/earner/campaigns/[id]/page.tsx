@@ -24,6 +24,7 @@ import Image from "next/image";
 import { getCampaignProofSampleUrls } from "@/lib/proofs";
 import { normalizeExternalLink } from "@/lib/external-link";
 import { computeEarnerPayout } from "@/lib/task-pricing";
+import { getCreatedAtMs, getEffectiveDailyTaskLimit, getTaskWindowStart } from "@/lib/task-limit-upgrades";
 
 type Campaign = {
   id: string;
@@ -66,7 +67,6 @@ const MAX_TOTAL_PROOF_SIZE_BYTES = 40 * 1024 * 1024;
 const PROOF_UPLOAD_TIMEOUT_MS = 3 * 60 * 1000;
 const SUBMISSION_REQUEST_TIMEOUT_MS = 2 * 60 * 1000;
 const SLOW_NETWORK_WARNING_MS = 60 * 1000;
-const DAILY_EARNER_TASK_LIMIT = 5;
 
 const formatBytes = (bytes: number) => {
   if (bytes < 1024 * 1024) {
@@ -118,8 +118,7 @@ export default function CampaignDetailPage() {
     }
 
     // Check daily limits
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
+    const today = getTaskWindowStart(earnerData as Record<string, unknown>);
     // First check if user has submitted this campaign at all
     // Avoid composite-index queries by querying by userId only and filtering client-side
     const userSubmissionsQuery = query(
@@ -148,19 +147,9 @@ export default function CampaignDetailPage() {
       const createdAt = (dd as { createdAt?: unknown }).createdAt
       if (!createdAt) return false
       // createdAt could be Firestore Timestamp, JS Date, or object with seconds
-      const maybeWithToDate = createdAt as { toDate?: () => Date }
-      if (maybeWithToDate.toDate && typeof maybeWithToDate.toDate === 'function') {
-        return maybeWithToDate.toDate().getTime() >= todayTime
-      }
-      const maybeSeconds = createdAt as { seconds?: number }
-      if (maybeSeconds && typeof maybeSeconds.seconds === 'number') {
-        return (maybeSeconds.seconds * 1000) >= todayTime
-      }
-      const parsed = Date.parse(String(createdAt))
-      if (!isNaN(parsed)) return parsed >= todayTime
-      return false
+      return getCreatedAtMs(createdAt) >= todayTime
     }).length
-    if (submissionsToday >= DAILY_EARNER_TASK_LIMIT || submissionsToday >= (campaignData?.dailyLimit || Infinity)) {
+    if (submissionsToday >= getEffectiveDailyTaskLimit(earnerData as Record<string, unknown>) || submissionsToday >= (campaignData?.dailyLimit || Infinity)) {
       return false
     }
 
@@ -444,27 +433,19 @@ export default function CampaignDetailPage() {
   )
 );
 
-const today = new Date();
-today.setHours(0, 0, 0, 0);
+const today = getTaskWindowStart((await getDoc(doc(db, "earners", user.uid))).data() as Record<string, unknown>);
 const todayTime = today.getTime();
 
 const todayCount = userSubsSnap.docs.filter((d) => {
   const createdAt = d.data().createdAt;
   if (!createdAt) return false;
 
-  if (createdAt.toDate) {
-    return createdAt.toDate().getTime() >= todayTime;
-  }
-
-  if (createdAt.seconds) {
-    return createdAt.seconds * 1000 >= todayTime;
-  }
-
-  return false;
+  return getCreatedAtMs(createdAt) >= todayTime;
 }).length;
 
-if (todayCount >= DAILY_EARNER_TASK_LIMIT || todayCount >= (campaignData?.dailyLimit || Infinity)) {
-  toast.error(`You've reached your daily limit of ${DAILY_EARNER_TASK_LIMIT} tasks`);
+const currentDailyLimit = getEffectiveDailyTaskLimit((await getDoc(doc(db, "earners", user.uid))).data() as Record<string, unknown>);
+if (todayCount >= currentDailyLimit || todayCount >= (campaignData?.dailyLimit || Infinity)) {
+  toast.error(`You've reached your daily limit of ${currentDailyLimit} tasks`);
   return;
 }
 

@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { ArrowLeft, PackageSearch } from "lucide-react";
 import { PageLoader } from "@/components/ui/loader";
 import { computeEarnerPayout } from "@/lib/task-pricing";
+import { getCreatedAtMs, getEffectiveDailyTaskLimit, getTaskWindowStart } from "@/lib/task-limit-upgrades";
 import { PaymentSelector } from "@/components/payment-selector";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
@@ -134,7 +135,7 @@ export default function AvailableCampaignsPage() {
         }
 
         const nextActivated = Boolean(snapshot.data()?.activated);
-        setDailyTaskLimit(Math.min(20, Math.max(5, Number(snapshot.data()?.dailyTaskLimit || snapshot.data()?.taskLimit || 5))));
+        setDailyTaskLimit(getEffectiveDailyTaskLimit(snapshot.data() as Record<string, unknown>));
         setActivated(nextActivated);
         setAccountStatus(String(snapshot.data()?.status || "active"));
 
@@ -189,8 +190,7 @@ export default function AvailableCampaignsPage() {
       const participationsQuery = query(collection(db, "earnerSubmissions"), where("userId", "==", u.uid), limit(1000));
       type SubmissionStub = { campaignId?: string; status?: string; createdAt?: { toDate?: () => Date; seconds?: number } | null };
       unsubParticipations = onSnapshot(participationsQuery, (snapshot) => {
-        const startOfToday = new Date();
-        startOfToday.setHours(0, 0, 0, 0);
+        const startOfToday = getTaskWindowStart(snapshot.data() as Record<string, unknown>);
         setParticipatedIds(
           snapshot.docs
             .map((submissionDoc) => (submissionDoc.data() as SubmissionStub).campaignId)
@@ -198,9 +198,7 @@ export default function AvailableCampaignsPage() {
         );
         setTodayTaskCount(snapshot.docs.reduce((count, submissionDoc) => {
           const createdAt = (submissionDoc.data() as SubmissionStub).createdAt;
-          const createdTime = createdAt?.toDate && typeof createdAt.toDate === "function"
-            ? createdAt.toDate().getTime()
-            : typeof createdAt?.seconds === "number" ? createdAt.seconds * 1000 : 0;
+          const createdTime = getCreatedAtMs(createdAt);
           return count + (createdTime >= startOfToday.getTime() ? 1 : 0);
         }, 0));
       });

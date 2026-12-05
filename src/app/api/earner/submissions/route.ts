@@ -2,8 +2,7 @@ import { NextResponse } from 'next/server'
 import { initFirebaseAdmin } from '@/lib/firebaseAdmin'
 import { shouldAutoUnsuspendEarner } from '@/lib/earner-suspension'
 import { computeEarnerPayout } from '@/lib/task-pricing'
-
-const DAILY_EARNER_TASK_LIMIT = 5
+import { getCreatedAtMs, getEffectiveDailyTaskLimit, getTaskWindowStart } from '@/lib/task-limit-upgrades'
 
 type CampaignDoc = {
   title?: string
@@ -133,26 +132,20 @@ export async function POST(req: Request) {
       return NextResponse.json({ success: false, message: 'You have already participated in this task' }, { status: 409 })
     }
 
-    const today = new Date()
-    today.setHours(0, 0, 0, 0)
+    const today = getTaskWindowStart(earnerSnap.data() as Record<string, unknown>)
     const todayTime = today.getTime()
+    const dailyTaskLimit = getEffectiveDailyTaskLimit(earnerSnap.data() as Record<string, unknown>)
     const todayCount = userSubmissionsSnap.docs.filter((doc) => {
       const data = doc.data() as SubmissionDoc
       const createdAt = data.createdAt
       if (!createdAt) return false
-      if (createdAt.toDate && typeof createdAt.toDate === 'function') {
-        return createdAt.toDate().getTime() >= todayTime
-      }
-      if (typeof createdAt.seconds === 'number') {
-        return createdAt.seconds * 1000 >= todayTime
-      }
-      return false
+      return getCreatedAtMs(createdAt) >= todayTime
     }).length
 
-    if (todayCount >= DAILY_EARNER_TASK_LIMIT) {
+    if (todayCount >= dailyTaskLimit) {
       return NextResponse.json({
         success: false,
-        message: `You've reached your daily limit of ${DAILY_EARNER_TASK_LIMIT} tasks. Come back tomorrow.`,
+        message: `You've reached your daily limit of ${dailyTaskLimit} tasks. Come back tomorrow.`,
       }, { status: 400 })
     }
 
@@ -181,8 +174,8 @@ export async function POST(req: Request) {
         .where('userId', '==', userId)
         .where('createdAt', '>=', admin.firestore.Timestamp.fromDate(today))
       const dailySubmissionsInTransaction = await transaction.get(dailySubmissionsQuery)
-      if (dailySubmissionsInTransaction.size >= DAILY_EARNER_TASK_LIMIT) {
-        throw new Error(`You've reached your daily limit of ${DAILY_EARNER_TASK_LIMIT} tasks. Come back tomorrow.`)
+      if (dailySubmissionsInTransaction.size >= dailyTaskLimit) {
+        throw new Error(`You've reached your daily limit of ${dailyTaskLimit} tasks. Come back tomorrow.`)
       }
 
       if (normalizedProofHashes.length > 0) {
