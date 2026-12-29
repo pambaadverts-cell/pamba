@@ -6,6 +6,7 @@ import { Search, Wallet } from "lucide-react";
 import {
   collection,
   getDocs,
+  getCountFromServer,
   limit,
   orderBy,
   query,
@@ -64,16 +65,25 @@ export default function WithdrawalsPage() {
   const [withdrawals, setWithdrawals] = useState<Withdrawal[]>([]);
   const [statusFilter, setStatusFilter] = useState("all");
   const [search, setSearch] = useState("");
+  const [totalCount, setTotalCount] = useState(0);
 
   useEffect(() => {
     const load = async () => {
       setLoading(true);
-      const [earnerSnap, advertiserSnap, vendorSnap, customerSnap] = await Promise.all([
+      const [earnerSnap, advertiserSnap, vendorSnap, customerSnap, earnerCount, advertiserCount, vendorCount, customerCount] = await Promise.all([
         getDocs(query(collection(db, "earnerWithdrawals"), orderBy("createdAt", "desc"), limit(ADMIN_WITHDRAWAL_PAGE_LIMIT))),
         getDocs(query(collection(db, "advertiserWithdrawals"), orderBy("createdAt", "desc"), limit(ADMIN_WITHDRAWAL_PAGE_LIMIT))),
         getDocs(query(collection(db, "vendorWithdrawals"), orderBy("createdAt", "desc"), limit(ADMIN_WITHDRAWAL_PAGE_LIMIT))),
         getDocs(query(collection(db, "customerWithdrawals"), orderBy("createdAt", "desc"), limit(ADMIN_WITHDRAWAL_PAGE_LIMIT))),
+        getCountFromServer(collection(db, "earnerWithdrawals")),
+        getCountFromServer(collection(db, "advertiserWithdrawals")),
+        getCountFromServer(collection(db, "vendorWithdrawals")),
+        getCountFromServer(collection(db, "customerWithdrawals")),
       ]);
+      setTotalCount(
+        earnerCount.data().count + advertiserCount.data().count +
+        vendorCount.data().count + customerCount.data().count,
+      );
 
       const rows: Withdrawal[] = [
         ...earnerSnap.docs.map((doc) => {
@@ -253,9 +263,10 @@ export default function WithdrawalsPage() {
       />
 
       <div className="grid gap-4 md:grid-cols-3">
+        <MetricCard label="Total withdrawals" value={totalCount} hint="Across all user types" icon={Wallet} tone="blue" />
         <MetricCard label="Pending" value={stats.pending} hint="Awaiting payout" icon={Wallet} tone="amber" />
         <MetricCard label="Sent" value={stats.sent} hint="Already processed" icon={Wallet} tone="emerald" />
-        <MetricCard label="Total amount" value={currency(stats.totalAmount)} hint="Across visible requests" icon={Wallet} />
+        <MetricCard label="Total amount" value={currency(stats.totalAmount)} hint="Across loaded requests" icon={Wallet} />
       </div>
 
       <SectionCard title="Filters" description="Search bank details or limit by payout status.">

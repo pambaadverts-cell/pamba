@@ -2,7 +2,8 @@
 
 import React, { useEffect, useState } from "react";
 import { auth, db, storage } from "@/lib/firebase";
-import { collection, limit, onSnapshot, query, where } from "firebase/firestore";
+import { collection, limit, onSnapshot, orderBy, query, where } from "firebase/firestore";
+import { onAuthStateChanged } from "firebase/auth";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -76,13 +77,20 @@ export default function DoneCampaignsPage() {
   };
 
   useEffect(() => {
-    const user = auth.currentUser;
-    if (!user) {
-      router.push("/auth/sign-in");
-      return;
-    }
-    const q = query(collection(db, "earnerSubmissions"), where("userId", "==", user.uid), limit(250));
-    const unsub = onSnapshot(q, (snap) => {
+    let unsubscribeSnapshot: (() => void) | null = null;
+    const unsubscribeAuth = onAuthStateChanged(auth, (user) => {
+      if (!user) {
+        router.replace("/auth/sign-in");
+        return;
+      }
+      unsubscribeSnapshot?.();
+      const q = query(
+        collection(db, "earnerSubmissions"),
+        where("userId", "==", user.uid),
+        orderBy("createdAt", "desc"),
+        limit(500),
+      );
+      unsubscribeSnapshot = onSnapshot(q, (snap) => {
       const mapped: Submission[] = snap.docs.map((d) => {
         const data = d.data() as Partial<Submission>;
         return {
@@ -114,8 +122,12 @@ export default function DoneCampaignsPage() {
       setSubs(mapped);
       setCurrentPage(1);
       setLoading(false);
+      });
     });
-    return () => unsub();
+    return () => {
+      unsubscribeAuth();
+      unsubscribeSnapshot?.();
+    };
   }, [router]);
 
   const uploadProofs = async (submissionId: string, files: File[]) => {
